@@ -27,9 +27,10 @@ test('Only the addressed position can be updated, wrong guesses never stored',()
   const guess=js.slice(js.indexOf('async function editCell('),js.indexOf('async function editNote('));
   assert.match(guess,/WHERE attempt_id=\$1 AND cell_position=\$2/);
   assert.match(guess,/if\(letter!==correct\)/);
-  assert.match(guess,/if\(w.lives===0\)throw BAD\(409,'NO_LIVES'\)/);
+  assert.match(guess,/if\(w.lives===0&&!row.paid_round\)throw BAD\(409,'NO_LIVES'\)/);
   assert.match(guess,/puzzle_letter_requests/);
-  assert.match(guess,/lostLife/);
+  assert.match(guess,/ROUND_PAUSED/);
+  assert.match(guess,/triesRemaining:paused\?0/);
   assert.ok(!guess.includes('UPDATE puzzle_cells SET entered_letter=$3 WHERE attempt_id=$1 AND cipher_number'));
 });
 test('Full check cannot be used to bypass per-letter validation',()=>{

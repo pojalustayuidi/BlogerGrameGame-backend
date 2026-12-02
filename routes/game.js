@@ -56,6 +56,10 @@ router.post('/attempts/:id/hints/reveal',safe(async(req,res)=>{
   if(!bodyShape(req.body,['position']))return res.status(400).json({error:'INVALID_HINT_TARGET'});
   res.json(await game.revealHint(req.gamePlayerId,req.params.id,req.body.position));
 }));
+router.post('/attempts/:id/continue',safe(async(req,res)=>{
+  if(!bodyShape(req.body,['mistakes']))return res.status(400).json({error:'INVALID_CONTINUE_REQUEST'});
+  res.json(await game.continueAttempt(req.gamePlayerId,req.params.id,req.body.mistakes));
+}));
 router.post('/attempts/:id/abandon',safe(async(req,res)=>{
   if(req.body!==undefined&&!bodyShape(req.body,[]))return res.status(400).json({error:'INVALID_EXIT_REQUEST'});
   res.json(await game.abandonAttempt(req.gamePlayerId,req.params.id));

@@ -57,16 +57,22 @@ async function run(){
     const secondWrong=await api(base,'PATCH',editUrl(one.position),token,{letter:bad,requestId:randomUUID()});
     assert.equal(secondWrong.data.triesRemaining,1);assert.equal(secondWrong.data.lostLife,false);
     const thirdWrong=await api(base,'PATCH',editUrl(one.position),token,{letter:bad,requestId:randomUUID()});
-    assert.equal(thirdWrong.data.triesRemaining,3);assert.equal(thirdWrong.data.lostLife,true);
-    assert.equal(thirdWrong.data.wallet.lives,4);
-    const abandoned=await api(base,'GET',prefix+`/attempts/${a.id}`,token);
-    assert.equal(abandoned.data.attempt.status,'abandoned');
-    const restarted=await api(base,'POST',prefix+`/levels/${levelId}/attempts`,token,{});
-    assert.equal(restarted.status,201);
-    assert.deepEqual(restarted.data.attempt.layout,a.layout);
-    a=restarted.data.attempt;
-    const newWrong=await api(base,'PATCH',editUrl(one.position),token,{letter:bad,requestId:randomUUID()});
-    assert.equal(newWrong.data.mistakes,1);
+    assert.equal(thirdWrong.data.triesRemaining,0);
+    assert.equal(thirdWrong.data.wallet.lives,5);
+    const paused=await api(base,'GET',prefix+`/attempts/${a.id}`,token);
+    assert.equal(paused.data.attempt.triesRemaining,0);
+    assert.deepEqual(paused.data.attempt.layout,a.layout);
+    const blocked=await api(base,'PATCH',editUrl(one.position),token,
+      {letter:chars[one.position],requestId:randomUUID()});
+    assert.equal(blocked.data.error,'ROUND_PAUSED');
+    const continuation=prefix+`/attempts/${a.id}/continue`;
+    const continued=await api(base,'POST',continuation,token,{mistakes:3});
+    assert.equal(continued.status,200);
+    assert.equal(continued.data.wallet.lives,4);
+    assert.equal(continued.data.attempt.triesRemaining,3);
+    assert.deepEqual(continued.data.attempt.layout,a.layout);
+    const retryContinue=await api(base,'POST',continuation,token,{mistakes:3});
+    assert.equal(retryContinue.data.wallet.lives,4);
     const right=await api(base,'PATCH',editUrl(one.position),token,{letter:chars[one.position],requestId:randomUUID()});
     assert.equal(right.status,200);assert.equal(right.data.correct,true);assert.equal(right.data.solved,false);
     const state=await api(base,'GET',prefix+`/attempts/${a.id}`,token);
@@ -77,7 +83,7 @@ async function run(){
     const locked=await api(base,'PATCH',editUrl(one.position),token,{letter:'Я',requestId:randomUUID()});
     assert.equal(locked.status,409);assert.equal(locked.data.error,'CELL_ALREADY_CORRECT');
     assert.equal((await api(base,'POST',prefix+`/attempts/${a.id}/check`,token,{})).status,410);
-    console.log('PASS: immediate wrong-letter feedback, 3 tries = 1 life, retry idempotency');
+    console.log('PASS: immediate wrong-letter feedback, 3 tries pause play, continuation costs one life');
     console.log('PASS: one cell accepted, matching number not filled, independent notes');
     let won=null;
     for(const c of available){
@@ -104,7 +110,14 @@ async function run(){
     assert.equal(rewards.rowCount,2);
     const replay=await api(base,'POST',prefix+`/levels/${levelId}/attempts`,token,{});
     assert.equal(replay.status,201);
-    assert.deepEqual(replay.data.attempt.layout,restarted.data.attempt.layout);
+    assert.equal(replay.data.attempt.paidRound,true);
+    const replayWallet=await api(base,'GET',prefix+'/wallet',token);
+    assert.equal(replayWallet.data.wallet.lives,3);
+    const retryReplay=await api(base,'POST',prefix+`/levels/${levelId}/attempts`,token,{});
+    assert.equal(retryReplay.data.attempt.id,replay.data.attempt.id);
+    const afterRetry=await api(base,'GET',prefix+'/wallet',token);
+    assert.equal(afterRetry.data.wallet.lives,3);
+    assert.deepEqual(replay.data.attempt.layout,start.data.attempt.layout);
     a=replay.data.attempt;
     for(const c of available){
       const reply=await api(base,'PATCH',editUrl(c.position),token,{letter:chars[c.position],requestId:randomUUID()});
