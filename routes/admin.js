@@ -2,6 +2,8 @@
 const express = require('express');
 const {randomUUID} = require('node:crypto');
 const pool = require('../db');
+const {applyEvent,syncWallet,BAD} = require('../services/economyService');
+const {RULES} = require('../lib/economyRules');
 const router = express.Router();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 router.post('/test-players', async (_req, res) => {
@@ -65,6 +67,33 @@ router.post('/players/:id/grant-coins', async (req, res) => {
     try {await client.query('ROLLBACK');} catch(_err) {}
     console.error('Admin grant failed:',err.message);
     return res.status(500).json({error:'INTERNAL_ERROR'});
+  } finally {client.release();}
+});
+router.post('/players/:id/grant-resources', async (req,res,next) => {
+  const {id}=req.params;
+  const {coins=0,lives=0,requestId}=req.body||{};
+  if(!UUID.test(id)||typeof requestId!=='string'||!UUID.test(requestId)||
+      !Number.isInteger(coins)||coins<0||coins>10000||
+      !Number.isInteger(lives)||lives<0||lives>RULES.maxLives||coins+lives===0){
+    return res.status(400).json({error:'INVALID_GRANT_REQUEST'});
+  }
+  const client=await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const wallet=await syncWallet(client,id);
+    const result=await applyEvent(client,id,{
+      type:'admin_resources',key:`admin:${requestId.toLowerCase()}`,
+      coins,lives:Math.min(lives,RULES.maxLives-wallet.lives),details:{coins,lives},
+    });
+    if(!result.applied){
+      const prior=result.previous.details;
+      if(prior.coins!==coins||prior.lives!==lives)throw BAD(409,'REQUEST_ID_CONFLICT');
+    }
+    await client.query('COMMIT');
+    res.json({applied:result.applied,wallet:result.wallet});
+  } catch(error){
+    await client.query('ROLLBACK');
+    next(error.code==='UNAUTHORIZED'?BAD(404,'PLAYER_NOT_FOUND'):error);
   } finally {client.release();}
 });
 module.exports = router;

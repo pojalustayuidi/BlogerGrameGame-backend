@@ -53,3 +53,17 @@ test('Published list metadata excludes quote, creator and source',()=>{
   assert.equal(JSON.stringify(dto).includes('SECRET'),false);
   assert.equal(dto.letters,68);
 });
+
+test('level cipher and given positions stay fixed and neighboring levels differ', () => {
+  const {levelCipher,chooseGivens}=require('../lib/puzzleText');
+  const first=levelCipher('ПРИВЕТ, МИР!', 'streamers', 1, 'test');
+  const again=levelCipher('ПРИВЕТ, МИР!', 'streamers', 1, 'test');
+  const next=levelCipher('ПРИВЕТ, МИР!', 'streamers', 2, 'test');
+  assert.deepEqual(first.cipherMap,again.cipherMap);
+  assert.equal(new Set(Object.values(first.cipherMap)).size,33);
+  for(const letter of Object.keys(first.cipherMap)){
+    assert.notEqual(first.cipherMap[letter],next.cipherMap[letter]);
+  }
+  assert.deepEqual(chooseGivens(first.chars,first.cipherMap,3,first.rankGiven),
+    chooseGivens(again.chars,again.cipherMap,3,again.rankGiven));
+});
