@@ -42,9 +42,9 @@ test('Economy migration links hint to physical cell and has unique events',()=>{
 });
 test('Game payouts and hints do not bypass owner and attempt locks',()=>{
   assert.match(game,/getAttemptRow\(client,playerId,attemptId,true\)/);
-  assert.match(game,/level_progress\(player_id,level_id,completed_attempt_id,best_mistakes\)/);
+  assert.match(game,/level_progress\(player_id,level_id,completed_attempt_id,best_mistakes,best_stars\)/);
   assert.match(game,/key:`level:\$\{row.level_id\}`/);
-  assert.match(game,/key:`bonus:\$\{attemptId\}`/);
+  assert.match(game,/key:`bonus-level:\$\{row.level_id\}`/);
   assert.match(game,/LEFT JOIN puzzle_hint_reveals hr/);
   assert.match(game,/puzzle_letter_requests/);
   assert.match(game,/WHERE c.attempt_id=\$1 AND c.cell_position=\$2/);

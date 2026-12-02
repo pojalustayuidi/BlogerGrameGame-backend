@@ -34,7 +34,7 @@ async function run(){
     assert.ok(!JSON.stringify(levels.data).includes('quote_text'));
     const levelId=levels.data.levels[0].id;
     const start=await api(base,'POST',prefix+`/levels/${levelId}/attempts`,token,{});
-    assert.equal(start.status,201);const a=start.data.attempt;
+    assert.equal(start.status,201);let a=start.data.attempt;
     assert.equal(a.triesRemaining,3);assert.equal(a.status,'in_progress');
     const resumed=await api(base,'POST',prefix+`/levels/${levelId}/attempts`,token,{});
     assert.equal(resumed.status,200);assert.equal(resumed.data.attempt.id,a.id);
@@ -59,6 +59,14 @@ async function run(){
     const thirdWrong=await api(base,'PATCH',editUrl(one.position),token,{letter:bad,requestId:randomUUID()});
     assert.equal(thirdWrong.data.triesRemaining,3);assert.equal(thirdWrong.data.lostLife,true);
     assert.equal(thirdWrong.data.wallet.lives,4);
+    const abandoned=await api(base,'GET',prefix+`/attempts/${a.id}`,token);
+    assert.equal(abandoned.data.attempt.status,'abandoned');
+    const restarted=await api(base,'POST',prefix+`/levels/${levelId}/attempts`,token,{});
+    assert.equal(restarted.status,201);
+    assert.deepEqual(restarted.data.attempt.layout,a.layout);
+    a=restarted.data.attempt;
+    const newWrong=await api(base,'PATCH',editUrl(one.position),token,{letter:bad,requestId:randomUUID()});
+    assert.equal(newWrong.data.mistakes,1);
     const right=await api(base,'PATCH',editUrl(one.position),token,{letter:chars[one.position],requestId:randomUUID()});
     assert.equal(right.status,200);assert.equal(right.data.correct,true);assert.equal(right.data.solved,false);
     const state=await api(base,'GET',prefix+`/attempts/${a.id}`,token);
@@ -81,7 +89,7 @@ async function run(){
     }
     assert.ok(won,'Last manually filled cell must auto-complete the level');
     assert.ok(won.rewardCoins>0);assert.equal(won.flawless,false);
-    assert.ok(won.bonusOptions.length>=2);
+    assert.equal(won.bonusOptions.length,4);
     const done=await api(base,'GET',prefix+`/attempts/${a.id}`,token);
     assert.equal(done.data.attempt.status,'solved');assert.equal(done.data.attempt.reveal,undefined);
     const levelProgress=await pool.query('SELECT 1 FROM level_progress WHERE player_id=$1 AND level_id=$2',[playerId,levelId]);
@@ -94,6 +102,32 @@ async function run(){
     assert.equal((await api(base,'POST',prefix+`/attempts/${a.id}/bonus`,token,{guessedCreatorId:owner.creator_id})).status,409);
     const rewards=await pool.query("SELECT event_type FROM economy_ledger WHERE player_id=$1 AND event_type IN ('level_reward','bonus_reward')",[playerId]);
     assert.equal(rewards.rowCount,2);
+    const replay=await api(base,'POST',prefix+`/levels/${levelId}/attempts`,token,{});
+    assert.equal(replay.status,201);
+    assert.deepEqual(replay.data.attempt.layout,restarted.data.attempt.layout);
+    a=replay.data.attempt;
+    for(const c of available){
+      const reply=await api(base,'PATCH',editUrl(c.position),token,{letter:chars[c.position],requestId:randomUUID()});
+      assert.equal(reply.status,200,JSON.stringify(reply.data));
+      if(reply.data.solved){
+        assert.equal(reply.data.rewardCoins,5);
+        assert.equal(reply.data.flawless,true);
+      }
+    }
+    const replayBonus=await api(base,'POST',prefix+`/attempts/${a.id}/bonus`,token,{guessedCreatorId:owner.creator_id});
+    assert.equal(replayBonus.status,200);
+    assert.equal(replayBonus.data.rewardCoins,0);
+    const catalog=await api(base,'GET',prefix+'/levels?category=streamers',token);
+    assert.equal(catalog.data.levels.find(level=>level.id===levelId).stars,3);
+    const exitAttempt=await api(base,'POST',prefix+`/levels/${levelId}/attempts`,token,{});
+    a=exitAttempt.data.attempt;
+    const exitWrong=await api(base,'PATCH',editUrl(one.position),token,{letter:bad,requestId:randomUUID()});
+    assert.equal(exitWrong.status,200);
+    const exit=await api(base,'POST',prefix+`/attempts/${a.id}/abandon`,token,{});
+    assert.equal(exit.data.charged,true);
+    const retryExit=await api(base,'POST',prefix+`/attempts/${a.id}/abandon`,token,{});
+    assert.equal(retryExit.data.charged,false);
+    assert.equal(retryExit.data.wallet.lives,exit.data.wallet.lives);
     console.log('PASS: last correct cell auto-solves, one reward and gated bonus reveal');
   }catch(e){console.error('Backend logs:',logs.slice(0,1400));throw e;}
   finally{child.kill('SIGTERM');if(playerId){
